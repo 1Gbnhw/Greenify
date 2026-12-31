@@ -58,7 +58,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import com.example.data.GreenifyNotifier
+import com.example.data.signOutFromGreenify
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.model.GreenifyModel
 import com.example.model.GreenifySettings
 import com.example.model.GreenifyVoices
@@ -207,6 +211,12 @@ fun GreenifySettingsScreen(
     isSpeaking: Boolean,
     speakingVoiceId: String?,
     isLiveCloudAiConnected: Boolean,
+    isUnlimited: Boolean,
+    guestMessageCount: Int,
+    maxGuestMessages: Int,
+    signedInUserEmail: String?,
+    signedInUserName: String?,
+    onOpenSignIn: () -> Unit,
     onBack: () -> Unit,
     onUpdateBlur: (MotionBlurLevel) -> Unit,
     onSelectVoice: (String) -> Unit,
@@ -220,6 +230,8 @@ fun GreenifySettingsScreen(
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -270,6 +282,62 @@ fun GreenifySettingsScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Account & message limit card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = EmeraldSurface,
+                        border = BorderStroke(1.dp, if (isUnlimited) LimeElectric.copy(alpha = 0.45f) else EmeraldBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = if (isUnlimited) "Cuenta conectada · Ilimitado" else "Modo invitado ($guestMessageCount / $maxGuestMessages mensajes)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isUnlimited) LimeElectric else LimeTextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = if (isUnlimited) {
+                                    signedInUserEmail ?: signedInUserName ?: "Sesión activa con Google"
+                                } else {
+                                    "Inicia sesión con Google (Gmail) para chatear sin límites."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LimeTextSoft
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            if (isUnlimited) {
+                                Button(
+                                    onClick = {
+                                        signOutFromGreenify(credentialManager = credentialManager, scope = scope)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldSurfaceHigh,
+                                        contentColor = LimeTextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("settings_sign_out_button")
+                                ) {
+                                    Text("Cerrar sesión")
+                                }
+                            } else {
+                                Button(
+                                    onClick = onOpenSignIn,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = LimeElectric,
+                                        contentColor = LimeInk
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("settings_sign_in_button")
+                                ) {
+                                    Text("Iniciar sesión con Google")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Multiplatform + cloud status card
                 item {
                     Surface(

@@ -27,7 +27,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -156,10 +156,10 @@ class FirebaseAiRepository(
         section: GreenifySection,
         resolvedModel: GreenifyModel,
         attachments: List<AttachmentItem>
-    ): Flow<AiStreamChunk> = flow {
+    ): Flow<AiStreamChunk> = channelFlow {
         // Real runtime image generation for Creador de imágenes
         if (section == GreenifySection.IMAGE_CREATOR) {
-            emit(
+            send(
                 AiStreamChunk(
                     textSoFar = "",
                     thinkingSummary = "Generando imagen con ${resolvedModel.displayName} (puede tardar 30-60s)...",
@@ -184,7 +184,7 @@ class FirebaseAiRepository(
                         ?.firstOrNull()?.image
                 }
                 if (bitmap != null) {
-                    emit(
+                    send(
                         AiStreamChunk(
                             textSoFar = "Imagen generada con ${resolvedModel.displayName} para \"$prompt\".",
                             thinkingSummary = "Composición visual finalizada en Firebase AI Logic.",
@@ -194,7 +194,7 @@ class FirebaseAiRepository(
                         )
                     )
                 } else {
-                    emit(
+                    send(
                         AiStreamChunk(
                             textSoFar = "",
                             errorMessage = "El modelo no devolvió ninguna imagen. Intenta reformular la descripción.",
@@ -205,7 +205,7 @@ class FirebaseAiRepository(
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Image generation timed out", e)
-                emit(
+                send(
                     AiStreamChunk(
                         textSoFar = "",
                         errorMessage = "La generación de imagen superó los 60 segundos. Intenta nuevamente.",
@@ -215,7 +215,7 @@ class FirebaseAiRepository(
                 )
             } catch (e: QuotaExceededException) {
                 Log.e(TAG, "Image generation quota exceeded", e)
-                emit(
+                send(
                     AiStreamChunk(
                         textSoFar = "",
                         errorMessage = "Límite de cuota alcanzado para generación de imágenes (requiere plan Blaze de Firebase o esperar unos minutos).",
@@ -227,7 +227,7 @@ class FirebaseAiRepository(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Image generation failed", e)
-                emit(
+                send(
                     AiStreamChunk(
                         textSoFar = "",
                         errorMessage = e.localizedMessage ?: "No se pudo generar la imagen.",
@@ -236,7 +236,7 @@ class FirebaseAiRepository(
                     )
                 )
             }
-            return@flow
+            return@channelFlow
         }
 
         // Choose model pair based on section and Greenify model selector
@@ -261,7 +261,7 @@ class FirebaseAiRepository(
             else -> "Razonando tranquilamente con ${resolvedModel.displayName}..."
         }
 
-        emit(
+        send(
             AiStreamChunk(
                 textSoFar = "",
                 thinkingSummary = thinkingNote,
@@ -294,7 +294,7 @@ class FirebaseAiRepository(
                         acc.append(delta)
                         val raw = acc.toString()
                         val parsed = splitProseAndCode(raw, isCodingSection)
-                        emit(
+                        send(
                             AiStreamChunk(
                                 textSoFar = cleanProse(parsed.prose),
                                 thinkingSummary = thinkingNote,
@@ -310,7 +310,7 @@ class FirebaseAiRepository(
             }
 
             if (fullBuffer.isBlank()) {
-                emit(
+                send(
                     AiStreamChunk(
                         textSoFar = "",
                         errorMessage = "El modelo devolvió una respuesta vacía.",
@@ -320,7 +320,7 @@ class FirebaseAiRepository(
                 )
             } else {
                 val parsed = splitProseAndCode(fullBuffer, isCodingSection)
-                emit(
+                send(
                     AiStreamChunk(
                         textSoFar = cleanProse(parsed.prose).ifBlank {
                             if (!parsed.code.isNullOrBlank()) "Listo. Revisa el código y la vista previa interactiva." else ""
@@ -335,7 +335,7 @@ class FirebaseAiRepository(
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Streaming generation timed out after fallback", e)
-            emit(
+            send(
                 AiStreamChunk(
                     textSoFar = "",
                     errorMessage = "La respuesta tardó demasiado y superó el tiempo de espera. Inténtalo de nuevo.",
@@ -346,8 +346,8 @@ class FirebaseAiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI Logic generation failed", e)
-            emit(
+            Log.e(TAG, "Firebase AI Logic generation failed (cause=${e.cause})", e)
+            send(
                 AiStreamChunk(
                     textSoFar = "",
                     errorMessage = e.localizedMessage ?: "Error al conectar con Firebase AI Logic.",

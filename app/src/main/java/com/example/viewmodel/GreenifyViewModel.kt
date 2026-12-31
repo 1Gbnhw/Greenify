@@ -17,6 +17,9 @@ import com.example.model.GreenifyVoices
 import com.example.model.MotionBlurLevel
 import com.example.model.PreviewMode
 import com.example.model.VoiceProfile
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,8 +49,20 @@ data class GreenifyUiState(
     val showModelSheet: Boolean = false,
     val isListeningVoice: Boolean = false,
     val voiceTranscript: String = "",
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val guestMessageCount: Int = 0,
+    val maxGuestMessages: Int = MAX_GUEST_MESSAGES,
+    val signedInUserEmail: String? = null,
+    val signedInUserName: String? = null,
+    val showWhatsNewDialog: Boolean = true,
+    val showAuthGateDialog: Boolean = false
 ) {
+    val isUnlimited: Boolean
+        get() = !signedInUserEmail.isNullOrBlank() || !signedInUserName.isNullOrBlank()
+
+    val hasReachedGuestLimit: Boolean
+        get() = !isUnlimited && guestMessageCount >= maxGuestMessages
+
     val activeVoice: VoiceProfile
         get() = GreenifyVoices.firstOrNull { it.id == settings.selectedVoiceId } ?: GreenifyVoices.first()
 
@@ -62,24 +77,43 @@ data class GreenifyUiState(
         get() = messages.filter { it.section == activeSection }
 }
 
+const val MAX_GUEST_MESSAGES = 10
+
 class GreenifyViewModel(application: Application) : AndroidViewModel(application) {
     private val aiRepository: AiRepository = FirebaseAiRepository(application)
     private val prefs = application.getSharedPreferences("greenify_prefs", Context.MODE_PRIVATE)
     val voiceEngine = VoiceEngine(application)
+    private val firebaseAuth: FirebaseAuth = Firebase.auth
 
     private val _uiState = MutableStateFlow(
         GreenifyUiState(
             settings = loadSettings(),
-            isLiveCloudAiConnected = aiRepository.isLiveCloudConnected
+            isLiveCloudAiConnected = aiRepository.isLiveCloudConnected,
+            guestMessageCount = prefs.getInt("guest_msg_count", 0),
+            signedInUserEmail = firebaseAuth.currentUser?.email,
+            signedInUserName = firebaseAuth.currentUser?.displayName,
+            showWhatsNewDialog = true
         )
     )
     val uiState: StateFlow<GreenifyUiState> = _uiState.asStateFlow()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        val user = auth.currentUser
+        _uiState.update {
+            it.copy(
+                signedInUserEmail = user?.email,
+                signedInUserName = user?.displayName,
+                showAuthGateDialog = if (user != null) false else it.showAuthGateDialog
+            )
+        }
+    }
 
     private var generationJob: Job? = null
     private var timerJob: Job? = null
 
     init {
         GreenifyNotifier.ensureChannel(application)
+        firebaseAuth.addAuthStateListener(authStateListener)
     }
 
     private fun loadSettings(): GreenifySettings {
@@ -149,6 +183,38 @@ class GreenifyViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowSettingsScreen(show: Boolean) {
         _uiState.update { it.copy(showSettingsScreen = show) }
+    }
+
+    fun dismissWhatsNewDialog() {
+        _uiState.update { it.copy(showWhatsNewDialog = false) }
+    }
+
+    fun setShowAuthGateDialog(show: Boolean) {
+        _uiState.update { it.copy(showAuthGateDialog = show) }
+    }
+
+    fun onAuthSucceeded() {
+        val user = firebaseAuth.currentUser
+        _uiState.update {
+            it.copy(
+                signedInUserEmail = user?.email,
+                signedInUserName = user?.displayName,
+                showAuthGateDialog = false,
+                statusBanner = "Cuenta conectada · Mensajes ilimitados"
+            )
+        }
+    }
+
+    private fun incrementGuestCount() {
+        if (_uiState.value.isUnlimited) return
+        val next = (_uiState.value.guestMessageCount + 1).coerceAtMost(MAX_GUEST_MESSAGES)
+        prefs.edit().putInt("guest_msg_count", next).apply()
+        _uiState.update {
+            it.copy(
+                guestMessageCount = next,
+                showAuthGateDialog = if (next >= MAX_GUEST_MESSAGES) true else it.showAuthGateDialog
+            )
+        }
     }
 
     fun setShowVoiceOverlay(show: Boolean) {
@@ -253,6 +319,13 @@ class GreenifyViewModel(application: Application) : AndroidViewModel(application
         val attachments = _uiState.value.pendingAttachments
         if (prompt.isEmpty() && attachments.isEmpty()) return
 
+        if (_uiState.value.hasReachedGuestLimit) {
+            _uiState.update { it.copy(showAuthGateDialog = true) }
+            return
+        }
+
+        incrementGuestCount()
+
         val effectivePrompt = prompt.ifEmpty { "Analiza el archivo adjunto." }
         val section = _uiState.value.activeSection
         val wasAuto = _uiState.value.selectedModel == GreenifyModel.AUTO
@@ -350,6 +423,11 @@ class GreenifyViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
 
+                // Count the AI reply toward the 10-message guest limit
+                if (!_uiState.value.isUnlimited) {
+                    incrementGuestCount()
+                }
+
                 // Trigger notification if enabled and response took >= threshold
                 val cfg = _uiState.value.settings
                 if (cfg.notificationsEnabled && totalSec >= cfg.longResponseThresholdSec) {
@@ -395,6 +473,7 @@ class GreenifyViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        firebaseAuth.removeAuthStateListener(authStateListener)
         voiceEngine.release()
         super.onCleared()
     }

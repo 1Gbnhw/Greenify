@@ -103,6 +103,8 @@ import com.example.ui.components.GreenifySettingsScreen
 import com.example.ui.components.LiveCodePreviewPanel
 import com.example.ui.components.ModelPickerBottomSheet
 import com.example.ui.components.MotionBlurSurface
+import com.example.ui.components.RecentUpdateDialog
+import com.example.ui.components.AuthLimitDialog
 import com.example.ui.components.SectionDynamicBackground
 import com.example.ui.components.VoiceChatOverlay
 import com.example.ui.components.rememberMotionBlurController
@@ -402,6 +404,9 @@ fun GreenifyApp(viewModel: GreenifyViewModel) {
                                     attachments = state.pendingAttachments,
                                     isGenerating = state.isGenerating,
                                     effectiveModelName = state.effectiveModelName,
+                                    isUnlimited = state.isUnlimited,
+                                    guestMessageCount = state.guestMessageCount,
+                                    maxGuestMessages = state.maxGuestMessages,
                                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                                     onOpenGallery = {
                                         galleryLauncher.launch(
@@ -410,9 +415,14 @@ fun GreenifyApp(viewModel: GreenifyViewModel) {
                                     },
                                     onOpenVoice = { viewModel.setShowVoiceOverlay(true) },
                                     onOpenModelSheet = { viewModel.setShowModelSheet(true) },
+                                    onOpenAuthGate = { viewModel.setShowAuthGateDialog(true) },
                                     onSend = {
-                                        viewModel.sendMessage(inputText)
-                                        inputText = ""
+                                        if (state.hasReachedGuestLimit) {
+                                            viewModel.setShowAuthGateDialog(true)
+                                        } else {
+                                            viewModel.sendMessage(inputText)
+                                            inputText = ""
+                                        }
                                     },
                                     onStop = { viewModel.stopGeneration() }
                                 )
@@ -475,6 +485,12 @@ fun GreenifyApp(viewModel: GreenifyViewModel) {
                 isSpeaking = isSpeaking,
                 speakingVoiceId = speakingVoiceId,
                 isLiveCloudAiConnected = state.isLiveCloudAiConnected,
+                isUnlimited = state.isUnlimited,
+                guestMessageCount = state.guestMessageCount,
+                maxGuestMessages = state.maxGuestMessages,
+                signedInUserEmail = state.signedInUserEmail,
+                signedInUserName = state.signedInUserName,
+                onOpenSignIn = { viewModel.setShowAuthGateDialog(true) },
                 onBack = { viewModel.setShowSettingsScreen(false) },
                 onUpdateBlur = { viewModel.updateMotionBlur(it) },
                 onSelectVoice = { viewModel.selectVoice(it) },
@@ -518,6 +534,24 @@ fun GreenifyApp(viewModel: GreenifyViewModel) {
                 resolvedAutoModel = state.lastResolvedModel,
                 onSelectModel = { viewModel.selectModel(it) },
                 onDismiss = { viewModel.setShowModelSheet(false) }
+            )
+        }
+
+        // Launch popup for recent update
+        if (state.showWhatsNewDialog) {
+            RecentUpdateDialog(
+                onDismiss = { viewModel.dismissWhatsNewDialog() }
+            )
+        }
+
+        // Sign-in gate dialog (shown automatically at 10 messages or when tapping account chip)
+        if (state.showAuthGateDialog && !state.isUnlimited) {
+            AuthLimitDialog(
+                reachedLimit = state.hasReachedGuestLimit,
+                messageCount = state.guestMessageCount,
+                maxMessages = state.maxGuestMessages,
+                onAuthSuccess = { viewModel.onAuthSucceeded() },
+                onDismiss = { viewModel.setShowAuthGateDialog(false) }
             )
         }
     }
@@ -944,10 +978,14 @@ private fun GreenifyComposerBar(
     attachments: List<AttachmentItem>,
     isGenerating: Boolean,
     effectiveModelName: String,
+    isUnlimited: Boolean,
+    guestMessageCount: Int,
+    maxGuestMessages: Int,
     onRemoveAttachment: (String) -> Unit,
     onOpenGallery: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenModelSheet: () -> Unit,
+    onOpenAuthGate: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -1061,14 +1099,36 @@ private fun GreenifyComposerBar(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "$effectiveModelName · Gratis y sin límites",
-            style = MaterialTheme.typography.labelSmall,
-            color = LimeTextMuted,
-            modifier = Modifier
-                .clickable { onOpenModelSheet() }
-                .testTag("footer_active_model_label")
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = effectiveModelName,
+                style = MaterialTheme.typography.labelSmall,
+                color = LimeTextMuted,
+                modifier = Modifier
+                    .clickable { onOpenModelSheet() }
+                    .testTag("footer_active_model_label")
+            )
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.labelSmall,
+                color = LimeTextMuted
+            )
+            Text(
+                text = if (isUnlimited) {
+                    "Ilimitado"
+                } else {
+                    "$guestMessageCount/$maxGuestMessages gratis"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (!isUnlimited && guestMessageCount >= maxGuestMessages) LimeElectric else EmeraldMint,
+                modifier = Modifier
+                    .clickable { if (!isUnlimited) onOpenAuthGate() }
+                    .testTag("footer_message_counter_label")
+            )
+        }
     }
 }
 
