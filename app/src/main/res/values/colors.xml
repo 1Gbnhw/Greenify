@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="greenify_bg">#06140D</color>
+    <color name="greenify_lime">#B8FF47</color>
+    <color name="greenify_emerald">#123925</color>
+</resources>

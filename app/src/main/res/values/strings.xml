@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Greenify</string>
+    <string name="tagline">Inteligencia tranquila en verde</string>
+    <string name="composer_placeholder">Escribe a Greenify...</string>
+    <string name="firebase_preview_notice">Vista previa sin conexión a IA en vivo. Activa Firebase AI Logic cuando quieras respuestas reales en la nube.</string>
+    <string name="notification_channel_name">Respuestas de Greenify</string>
+    <string name="notification_channel_desc">Avisa cuando una respuesta larga termina de generarse.</string>
+    <string name="voice_chat_title">Chat de voz</string>
+    <string name="settings_title">Configuración</string>
+</resources>
